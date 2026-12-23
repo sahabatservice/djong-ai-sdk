@@ -121,6 +121,11 @@ export function validateJsonSchema(value, schema, path = '$') {
   return { valid: errors.length === 0, errors };
 }
 
+/**
+ * Extract raw JSON text from a model response, stripping optional markdown code fences.
+ * @param {string} raw
+ * @returns {string}
+ */
 function extractJsonText(raw) {
   const trimmed = String(raw || '').trim();
   const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
@@ -128,6 +133,11 @@ function extractJsonText(raw) {
   return trimmed;
 }
 
+/**
+ * Normalize message history and an optional standalone prompt into a shallow-cloned message array.
+ * @param {{ messages?: Array<object>, prompt?: string }} options
+ * @returns {Array<object>}
+ */
 function normalizeMessages({ messages, prompt }) {
   const list = Array.isArray(messages) ? messages.map((m) => ({ ...m })) : [];
   if (prompt !== undefined && prompt !== null) {
@@ -136,6 +146,12 @@ function normalizeMessages({ messages, prompt }) {
   return list;
 }
 
+/**
+ * Accumulate token usage counters from a step into a running total.
+ * @param {{ inputTokens: number, outputTokens: number, totalTokens: number }} acc
+ * @param {{ inputTokens?: number, outputTokens?: number, totalTokens?: number } | null | undefined} next
+ * @returns {{ inputTokens: number, outputTokens: number, totalTokens: number }}
+ */
 function addUsage(acc, next) {
   if (!next) return acc;
   return {
@@ -145,6 +161,12 @@ function addUsage(acc, next) {
   };
 }
 
+/**
+ * Resolve a provider entry and merge it with client-level defaults, circuit breaker, and fetch implementation.
+ * @param {object} entry
+ * @param {object} defaults
+ * @returns {{ config: object, adapter: object, breaker: CircuitBreaker | null, timeoutMs: number, maxRetries: number, retryBaseDelayMs: number, fetchImpl: typeof fetch }}
+ */
 function normalizeTarget(entry, defaults) {
   const adapter = resolveProvider(entry.provider);
   let breaker = null;
@@ -346,6 +368,11 @@ export function createAI(config) {
     return results;
   }
 
+  /**
+   * Generate a text completion, executing multi-step tool calls automatically when executable tools are provided.
+   * @param {object} [options={}]
+   * @returns {Promise<{ text: string, messages: Array<object>, toolCalls: Array<object>, toolResults: Array<object>, usage: object, steps: number, provider: string, model: string, finishReason: string }>}
+   */
   async function generateText(options = {}) {
     const conversation = normalizeMessages(options);
     const tools = Array.isArray(options.tools) ? options.tools : [];
@@ -450,6 +477,11 @@ export function createAI(config) {
     };
   }
 
+  /**
+   * Stream text deltas, tool calls, tool results, and final usage metadata across one or more tool-calling steps.
+   * @param {object} [options={}]
+   * @returns {AsyncGenerator<object>}
+   */
   async function* streamText(options = {}) {
     const conversation = normalizeMessages(options);
     const tools = Array.isArray(options.tools) ? options.tools : [];
@@ -565,6 +597,11 @@ export function createAI(config) {
     }
   }
 
+  /**
+   * Generate a structured JSON object validated against a JSON Schema, with automatic repair retries on invalid output.
+   * @param {object} [options={}]
+   * @returns {Promise<{ object: any, rawText: string, usage: object, provider: string, model: string, attempts: number }>}
+   */
   async function generateObject(options = {}) {
     if (!options.schema || typeof options.schema !== 'object') {
       throw new AiError('generateObject requires a JSON schema object', { code: 'VALIDATION_ERROR' });
@@ -644,6 +681,11 @@ export function createAI(config) {
     throw lastError;
   }
 
+  /**
+   * Generate vector embeddings for one or more input strings using the configured provider or fallbacks.
+   * @param {object} [options={}]
+   * @returns {Promise<{ embeddings: Array<Array<number>>, embedding: Array<number>, usage: object, provider: string, model: string }>}
+   */
   async function embed(options = {}) {
     const inputs = Array.isArray(options.input) ? options.input.map(String) : [String(options.input ?? '')];
     const startedAt = Date.now();

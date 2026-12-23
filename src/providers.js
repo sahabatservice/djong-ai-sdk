@@ -6,10 +6,21 @@
 
 import { AiError, parseNdjsonStream, parseSseStream } from './resilience.js';
 
+/**
+ * Remove one or more trailing slashes from a URL string.
+ * @param {string} url
+ * @returns {string}
+ */
 function stripTrailingSlash(url) {
   return String(url || '').replace(/\/+$/, '');
 }
 
+/**
+ * Safely parse a JSON string, returning a fallback value on empty or invalid input.
+ * @param {unknown} str
+ * @param {any} [fallback={}]
+ * @returns {any}
+ */
 function safeJsonParse(str, fallback = {}) {
   if (typeof str !== 'string') return str ?? fallback;
   const trimmed = str.trim();
@@ -21,6 +32,13 @@ function safeJsonParse(str, fallback = {}) {
   }
 }
 
+/**
+ * Normalize provider token usage counts into a consistent `{ inputTokens, outputTokens, totalTokens }` object.
+ * @param {number} [inputTokens=0]
+ * @param {number} [outputTokens=0]
+ * @param {number} [totalTokens]
+ * @returns {{ inputTokens: number, outputTokens: number, totalTokens: number }}
+ */
 function normalizeUsage(inputTokens = 0, outputTokens = 0, totalTokens) {
   const input = Number(inputTokens) || 0;
   const output = Number(outputTokens) || 0;
@@ -28,6 +46,12 @@ function normalizeUsage(inputTokens = 0, outputTokens = 0, totalTokens) {
   return { inputTokens: input, outputTokens: output, totalTokens: total };
 }
 
+/**
+ * Generate a synthetic tool call identifier when a provider omits one.
+ * @param {string} prefix
+ * @param {number} index
+ * @returns {string}
+ */
 function generateToolCallId(prefix, index) {
   return `${prefix}_${Date.now().toString(36)}_${index}`;
 }
@@ -36,6 +60,12 @@ function generateToolCallId(prefix, index) {
 /* OpenAI (and OpenAI-compatible endpoints)                                   */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Convert SDK chat messages and optional system prompt into OpenAI Chat Completions message format.
+ * @param {Array<object>} messages
+ * @param {string} [system]
+ * @returns {Array<object>}
+ */
 function toOpenAiMessages(messages, system) {
   const out = [];
   if (system) {
@@ -69,12 +99,21 @@ function toOpenAiMessages(messages, system) {
   return out;
 }
 
+/**
+ * Provider adapter for OpenAI and OpenAI-compatible Chat Completions and Embeddings APIs.
+ */
 export const openaiProvider = {
   name: 'openai',
   defaultBaseUrl: 'https://api.openai.com/v1',
   defaultModel: 'gpt-4o-mini',
   defaultEmbeddingModel: 'text-embedding-3-small',
 
+  /**
+   * Build an OpenAI Chat Completions HTTP request payload.
+   * @param {object} config
+   * @param {object} params
+   * @returns {{ url: string, headers: Record<string, string>, body: object, model: string }}
+   */
   buildChatRequest(config, params) {
     const baseUrl = stripTrailingSlash(config.baseUrl || this.defaultBaseUrl);
     const model = params.model || config.model || this.defaultModel;
@@ -115,6 +154,11 @@ export const openaiProvider = {
     };
   },
 
+  /**
+   * Parse an OpenAI Chat Completions JSON response into text, tool calls, finish reason, and usage.
+   * @param {object} json
+   * @returns {{ text: string, toolCalls: Array<object>, finishReason: string, usage: object }}
+   */
   parseChatResponse(json) {
     const choice = json?.choices?.[0];
     const message = choice?.message || {};
@@ -138,6 +182,12 @@ export const openaiProvider = {
     };
   },
 
+  /**
+   * Parse an OpenAI SSE chat completion stream into delta, tool_call, and done events.
+   * @param {ReadableStream<Uint8Array> | AsyncIterable<Uint8Array | string>} stream
+   * @param {AbortSignal} [signal]
+   * @returns {AsyncGenerator<object>}
+   */
   async *parseStream(stream, signal) {
     const toolBuilders = new Map();
     let usage = normalizeUsage(0, 0, 0);
@@ -202,6 +252,12 @@ export const openaiProvider = {
     yield { type: 'done', usage };
   },
 
+  /**
+   * Build an OpenAI Embeddings HTTP request payload.
+   * @param {object} config
+   * @param {object} params
+   * @returns {{ url: string, headers: Record<string, string>, body: object, model: string }}
+   */
   buildEmbedRequest(config, params) {
     const baseUrl = stripTrailingSlash(config.baseUrl || this.defaultBaseUrl);
     const model = params.model || config.embeddingModel || this.defaultEmbeddingModel;
@@ -221,6 +277,11 @@ export const openaiProvider = {
     };
   },
 
+  /**
+   * Parse an OpenAI Embeddings JSON response into ordered embedding vectors and usage metadata.
+   * @param {object} json
+   * @returns {{ embeddings: Array<Array<number>>, usage: object }}
+   */
   parseEmbedResponse(json) {
     const data = Array.isArray(json?.data) ? [...json.data].sort((a, b) => (a.index ?? 0) - (b.index ?? 0)) : [];
     return {
@@ -234,6 +295,11 @@ export const openaiProvider = {
 /* Google Gemini (generateContent / streamGenerateContent)                    */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Convert SDK chat messages into Google Gemini `contents` payload format.
+ * @param {Array<object>} messages
+ * @returns {Array<object>}
+ */
 function toGeminiContents(messages) {
   const contents = [];
   for (const msg of messages) {
@@ -294,12 +360,21 @@ function toGeminiContents(messages) {
   return contents;
 }
 
+/**
+ * Provider adapter for Google Gemini `generateContent`, `streamGenerateContent`, and `batchEmbedContents` APIs.
+ */
 export const geminiProvider = {
   name: 'gemini',
   defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
   defaultModel: 'gemini-2.5-flash',
   defaultEmbeddingModel: 'text-embedding-004',
 
+  /**
+   * Build a Gemini generateContent or streamGenerateContent HTTP request payload.
+   * @param {object} config
+   * @param {object} params
+   * @returns {{ url: string, headers: Record<string, string>, body: object, model: string }}
+   */
   buildChatRequest(config, params) {
     const baseUrl = stripTrailingSlash(config.baseUrl || this.defaultBaseUrl);
     const model = params.model || config.model || this.defaultModel;
@@ -353,6 +428,11 @@ export const geminiProvider = {
     };
   },
 
+  /**
+   * Parse a Gemini `generateContent` JSON response into text, tool calls, finish reason, and usage.
+   * @param {object} json
+   * @returns {{ text: string, toolCalls: Array<object>, finishReason: string, usage: object }}
+   */
   parseChatResponse(json) {
     const candidate = json?.candidates?.[0];
     const parts = candidate?.content?.parts || [];
@@ -385,6 +465,12 @@ export const geminiProvider = {
     };
   },
 
+  /**
+   * Parse a Gemini SSE `streamGenerateContent` stream into delta, tool_call, and done events.
+   * @param {ReadableStream<Uint8Array> | AsyncIterable<Uint8Array | string>} stream
+   * @param {AbortSignal} [signal]
+   * @returns {AsyncGenerator<object>}
+   */
   async *parseStream(stream, signal) {
     let usage = normalizeUsage(0, 0, 0);
     let callIdx = 0;
@@ -428,6 +514,12 @@ export const geminiProvider = {
     yield { type: 'done', usage };
   },
 
+  /**
+   * Build a Gemini `batchEmbedContents` HTTP request payload.
+   * @param {object} config
+   * @param {object} params
+   * @returns {{ url: string, headers: Record<string, string>, body: object, model: string }}
+   */
   buildEmbedRequest(config, params) {
     const baseUrl = stripTrailingSlash(config.baseUrl || this.defaultBaseUrl);
     const model = params.model || config.embeddingModel || this.defaultEmbeddingModel;
@@ -450,6 +542,11 @@ export const geminiProvider = {
     };
   },
 
+  /**
+   * Parse a Gemini embeddings JSON response into embedding vectors and usage metadata.
+   * @param {object} json
+   * @returns {{ embeddings: Array<Array<number>>, usage: object }}
+   */
   parseEmbedResponse(json) {
     if (Array.isArray(json?.embeddings)) {
       return {
@@ -471,6 +568,11 @@ export const geminiProvider = {
 /* Anthropic Claude (/v1/messages)                                            */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Convert SDK chat messages into Anthropic Messages API format, grouping consecutive tool results.
+ * @param {Array<object>} messages
+ * @returns {Array<object>}
+ */
 function toAnthropicMessages(messages) {
   const out = [];
   for (const msg of messages) {
@@ -515,11 +617,20 @@ function toAnthropicMessages(messages) {
   return out;
 }
 
+/**
+ * Provider adapter for the Anthropic Claude Messages API (`/v1/messages`).
+ */
 export const anthropicProvider = {
   name: 'anthropic',
   defaultBaseUrl: 'https://api.anthropic.com',
   defaultModel: 'claude-3-5-sonnet-latest',
 
+  /**
+   * Build an Anthropic Messages API HTTP request payload.
+   * @param {object} config
+   * @param {object} params
+   * @returns {{ url: string, headers: Record<string, string>, body: object, model: string }}
+   */
   buildChatRequest(config, params) {
     const baseUrl = stripTrailingSlash(config.baseUrl || this.defaultBaseUrl);
     const model = params.model || config.model || this.defaultModel;
@@ -568,6 +679,11 @@ export const anthropicProvider = {
     };
   },
 
+  /**
+   * Parse an Anthropic Messages JSON response into text, tool calls, finish reason, and usage.
+   * @param {object} json
+   * @returns {{ text: string, toolCalls: Array<object>, finishReason: string, usage: object }}
+   */
   parseChatResponse(json) {
     const blocks = Array.isArray(json?.content) ? json.content : [];
     let text = '';
@@ -594,6 +710,12 @@ export const anthropicProvider = {
     };
   },
 
+  /**
+   * Parse an Anthropic SSE stream into delta, tool_call, and done events.
+   * @param {ReadableStream<Uint8Array> | AsyncIterable<Uint8Array | string>} stream
+   * @param {AbortSignal} [signal]
+   * @returns {AsyncGenerator<object>}
+   */
   async *parseStream(stream, signal) {
     let inputTokens = 0;
     let outputTokens = 0;
@@ -660,6 +782,10 @@ export const anthropicProvider = {
     yield { type: 'done', usage: normalizeUsage(inputTokens, outputTokens) };
   },
 
+  /**
+   * Throw an unsupported error because Anthropic does not offer a native embeddings endpoint.
+   * @throws {AiError}
+   */
   buildEmbedRequest() {
     throw new AiError('Anthropic does not provide a native embeddings endpoint', {
       code: 'PROVIDER_UNSUPPORTED',
@@ -668,6 +794,10 @@ export const anthropicProvider = {
     });
   },
 
+  /**
+   * Return an empty embeddings result placeholder for Anthropic.
+   * @returns {{ embeddings: Array<Array<number>>, usage: object }}
+   */
   parseEmbedResponse() {
     return { embeddings: [], usage: normalizeUsage(0, 0, 0) };
   },
@@ -677,6 +807,12 @@ export const anthropicProvider = {
 /* Ollama (/api/chat, /api/embed)                                             */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Convert SDK chat messages and optional system prompt into Ollama `/api/chat` message format.
+ * @param {Array<object>} messages
+ * @param {string} [system]
+ * @returns {Array<object>}
+ */
 function toOllamaMessages(messages, system) {
   const out = [];
   if (system) {
@@ -706,12 +842,21 @@ function toOllamaMessages(messages, system) {
   return out;
 }
 
+/**
+ * Provider adapter for Ollama local or remote `/api/chat` and `/api/embed` endpoints.
+ */
 export const ollamaProvider = {
   name: 'ollama',
   defaultBaseUrl: 'http://localhost:11434',
   defaultModel: 'llama3.2',
   defaultEmbeddingModel: 'nomic-embed-text',
 
+  /**
+   * Build an Ollama `/api/chat` HTTP request payload.
+   * @param {object} config
+   * @param {object} params
+   * @returns {{ url: string, headers: Record<string, string>, body: object, model: string }}
+   */
   buildChatRequest(config, params) {
     const baseUrl = stripTrailingSlash(config.baseUrl || this.defaultBaseUrl);
     const model = params.model || config.model || this.defaultModel;
@@ -753,6 +898,11 @@ export const ollamaProvider = {
     };
   },
 
+  /**
+   * Parse an Ollama `/api/chat` JSON response into text, tool calls, finish reason, and usage.
+   * @param {object} json
+   * @returns {{ text: string, toolCalls: Array<object>, finishReason: string, usage: object }}
+   */
   parseChatResponse(json) {
     const message = json?.message || {};
     const toolCalls = Array.isArray(message.tool_calls)
@@ -774,6 +924,12 @@ export const ollamaProvider = {
     };
   },
 
+  /**
+   * Parse an Ollama NDJSON chat stream into delta, tool_call, and done events.
+   * @param {ReadableStream<Uint8Array> | AsyncIterable<Uint8Array | string>} stream
+   * @param {AbortSignal} [signal]
+   * @returns {AsyncGenerator<object>}
+   */
   async *parseStream(stream, signal) {
     let usage = normalizeUsage(0, 0, 0);
     let callIdx = 0;
@@ -806,6 +962,12 @@ export const ollamaProvider = {
     yield { type: 'done', usage };
   },
 
+  /**
+   * Build an Ollama `/api/embed` HTTP request payload.
+   * @param {object} config
+   * @param {object} params
+   * @returns {{ url: string, headers: Record<string, string>, body: object, model: string }}
+   */
   buildEmbedRequest(config, params) {
     const baseUrl = stripTrailingSlash(config.baseUrl || this.defaultBaseUrl);
     const model = params.model || config.embeddingModel || this.defaultEmbeddingModel;
@@ -825,6 +987,11 @@ export const ollamaProvider = {
     };
   },
 
+  /**
+   * Parse an Ollama `/api/embed` JSON response into embedding vectors and usage metadata.
+   * @param {object} json
+   * @returns {{ embeddings: Array<Array<number>>, usage: object }}
+   */
   parseEmbedResponse(json) {
     const embeddings = Array.isArray(json?.embeddings)
       ? json.embeddings

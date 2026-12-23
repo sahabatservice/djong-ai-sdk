@@ -7,6 +7,9 @@
 import { defineTool } from './client.js';
 import { AiError, createTimeoutSignal, parseSseStream } from './resilience.js';
 
+/**
+ * HTTP JSON-RPC 2.0 client for interacting with Streamable HTTP Model Context Protocol (MCP) servers.
+ */
 export class McpClient {
   /**
    * @param {string | object} urlOrConfig
@@ -31,10 +34,21 @@ export class McpClient {
     this.capabilities = null;
   }
 
+  /**
+   * Return the current MCP session identifier assigned by the server, if any.
+   * @returns {string | null}
+   */
   get sessionId() {
     return this._sessionId;
   }
 
+  /**
+   * Send a JSON-RPC 2.0 request or notification to the MCP server and parse JSON or SSE responses.
+   * @param {string} method
+   * @param {object} [params]
+   * @param {{ notification?: boolean, signal?: AbortSignal }} [options]
+   * @returns {Promise<any>}
+   */
   async _rpc(method, params, { notification = false, signal } = {}) {
     if (typeof this.fetchImpl !== 'function') {
       throw new AiError('Global fetch is not available in this environment', { code: 'MCP_ERROR' });

@@ -4,6 +4,9 @@
  * Zero external dependencies. Compatible with Node.js 22+ and modern browsers.
  */
 
+/**
+ * Typed error class for AI provider, network, timeout, validation, and MCP failures.
+ */
 export class AiError extends Error {
   /**
    * @param {string} message
@@ -26,6 +29,9 @@ export class AiError extends Error {
   }
 }
 
+/**
+ * Three-state circuit breaker (CLOSED, OPEN, HALF_OPEN) to protect against cascading provider failures.
+ */
 export class CircuitBreaker {
   /**
    * @param {object} [options]
@@ -44,6 +50,10 @@ export class CircuitBreaker {
     this._halfOpenInFlight = 0;
   }
 
+  /**
+   * Return the current circuit breaker state, transitioning from OPEN to HALF_OPEN once the reset timeout elapses.
+   * @returns {'CLOSED' | 'OPEN' | 'HALF_OPEN'}
+   */
   get state() {
     if (this._state === 'OPEN' && Date.now() - this._openedAt >= this.resetTimeoutMs) {
       this._state = 'HALF_OPEN';
@@ -52,10 +62,18 @@ export class CircuitBreaker {
     return this._state;
   }
 
+  /**
+   * Return the current consecutive failure count.
+   * @returns {number}
+   */
   get failureCount() {
     return this._failureCount;
   }
 
+  /**
+   * Determine whether a new call is currently permitted by the circuit breaker.
+   * @returns {boolean}
+   */
   canExecute() {
     const current = this.state;
     if (current === 'CLOSED') {
@@ -67,6 +85,9 @@ export class CircuitBreaker {
     return false;
   }
 
+  /**
+   * Record a successful call, closing the circuit and resetting failure counters.
+   */
   recordSuccess() {
     this._failureCount = 0;
     this._state = 'CLOSED';
@@ -74,6 +95,9 @@ export class CircuitBreaker {
     this._halfOpenInFlight = 0;
   }
 
+  /**
+   * Record a failed call and open the circuit if the failure threshold is reached or if in HALF_OPEN state.
+   */
   recordFailure() {
     this._failureCount += 1;
     if (this._state === 'HALF_OPEN' || this._failureCount >= this.failureThreshold) {
@@ -83,6 +107,9 @@ export class CircuitBreaker {
     }
   }
 
+  /**
+   * Manually reset the circuit breaker back to the CLOSED state.
+   */
   reset() {
     this.recordSuccess();
   }
