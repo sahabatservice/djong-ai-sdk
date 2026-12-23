@@ -4,6 +4,188 @@
  * Zero external dependencies. Compatible with Node.js 22+ and modern browsers.
  */
 
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Recursively strips prototype-pollution keys (`__proto__`, `constructor`, `prototype`)
+ * from parsed JSON values.
+ * @param {unknown} value
+ * @returns {any}
+ */
+export function sanitizeJson(value) {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeJson);
+  }
+  if (value && typeof value === 'object') {
+    const clean = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (DANGEROUS_KEYS.has(k)) continue;
+      clean[k] = sanitizeJson(v);
+    }
+    return clean;
+  }
+  return value;
+}
+
+function parseIPv4(ip) {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  const nums = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (n < 0 || n > 255) return null;
+    nums.push(n);
+  }
+  return nums;
+}
+
+function parseIPv6Groups(ip) {
+  const zoneIdx = ip.indexOf('%');
+  const clean = (zoneIdx === -1 ? ip : ip.slice(0, zoneIdx)).toLowerCase();
+  let working = clean;
+
+  const lastColon = working.lastIndexOf(':');
+  if (lastColon !== -1 && working.slice(lastColon + 1).includes('.')) {
+    const octets = parseIPv4(working.slice(lastColon + 1));
+    if (!octets) return null;
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    working = `${working.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const doubleColonParts = working.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  const left = doubleColonParts[0] ? doubleColonParts[0].split(':') : [];
+  const right = doubleColonParts.length === 2 && doubleColonParts[1] ? doubleColonParts[1].split(':') : [];
+  const missing = 8 - (left.length + right.length);
+  if (doubleColonParts.length === 1 && missing !== 0) return null;
+  if (doubleColonParts.length === 2 && missing < 1) return null;
+
+  const full = [...left, ...Array(Math.max(0, missing)).fill('0'), ...right];
+  if (full.length !== 8) return null;
+
+  const groups = [];
+  for (const g of full) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    groups.push(parseInt(g, 16));
+  }
+  return groups;
+}
+
+function extractEmbeddedIPv4(groups) {
+  const isMapped =
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0xffff;
+  const isCompat =
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0;
+  if (!isMapped && !isCompat) return null;
+  return [(groups[6] >> 8) & 0xff, groups[6] & 0xff, (groups[7] >> 8) & 0xff, groups[7] & 0xff];
+}
+
+function isAlwaysBlockedIPv4(octets) {
+  const [a, b] = octets;
+  if (a === 0) return true; // 0.0.0.0/8 unspecified
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud metadata
+  return false;
+}
+
+function isPrivateOrLoopbackIPv4(octets) {
+  const [a, b] = octets;
+  if (isAlwaysBlockedIPv4(octets)) return true;
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 10) return true; // 10.0.0.0/8
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  return false;
+}
+
+/**
+ * Validates that a target URL is safe for outbound AI/MCP HTTP requests (SSRF guard).
+ * Always blocks non-http(s) schemes (`file:`, `gopher:`, etc.), cloud metadata endpoints
+ * (`169.254.0.0/16`, `metadata.google.internal`), and unspecified `0.0.0.0` / `::`.
+ * When `allowPrivateUrls` is `false` (default), also blocks loopback (`127.0.0.1`, `::1`,
+ * `::ffff:127.0.0.1`), `localhost`, `.local`, and RFC 1918 / ULA / link-local IP ranges.
+ *
+ * @param {string} rawUrl
+ * @param {{ allowPrivateUrls?: boolean }} [opts]
+ * @returns {boolean}
+ */
+export function isSafeExternalUrl(rawUrl, opts = {}) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+
+  let host = parsed.hostname.toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) {
+    host = host.slice(1, -1);
+  }
+  const normalizedHost = host.endsWith('.') ? host.slice(0, -1) : host;
+  if (!normalizedHost) return false;
+
+  if (normalizedHost === 'metadata.google.internal' || normalizedHost === 'metadata.goog') {
+    return false;
+  }
+
+  const ipv4 = parseIPv4(normalizedHost);
+  if (ipv4) {
+    if (isAlwaysBlockedIPv4(ipv4)) return false;
+    if (opts.allowPrivateUrls !== true && isPrivateOrLoopbackIPv4(ipv4)) return false;
+    return true;
+  }
+
+  if (normalizedHost.includes(':')) {
+    const groups = parseIPv6Groups(normalizedHost);
+    if (!groups) return false;
+    const firstSevenZero = groups.slice(0, 7).every((g) => g === 0);
+    if (firstSevenZero && groups[7] === 0) return false; // :: unspecified
+    if ((groups[0] & 0xffc0) === 0xfe80) return false; // fe80::/10 link-local
+
+    const embedded = extractEmbeddedIPv4(groups);
+    if (embedded) {
+      if (isAlwaysBlockedIPv4(embedded)) return false;
+      if (opts.allowPrivateUrls !== true && isPrivateOrLoopbackIPv4(embedded)) return false;
+      return true;
+    }
+
+    if (opts.allowPrivateUrls !== true) {
+      if (firstSevenZero && groups[7] === 1) return false; // ::1 loopback
+      if ((groups[0] & 0xfe00) === 0xfc00) return false; // fc00::/7 ULA
+    }
+    return true;
+  }
+
+  if (opts.allowPrivateUrls !== true) {
+    if (
+      normalizedHost === 'localhost' ||
+      normalizedHost.endsWith('.localhost') ||
+      normalizedHost.endsWith('.local')
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /**
  * Typed error class for AI provider, network, timeout, validation, and MCP failures.
  */

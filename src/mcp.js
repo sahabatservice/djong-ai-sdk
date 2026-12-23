@@ -5,7 +5,7 @@
  */
 
 import { defineTool } from './client.js';
-import { AiError, createTimeoutSignal, parseSseStream } from './resilience.js';
+import { AiError, createTimeoutSignal, isSafeExternalUrl, parseSseStream } from './resilience.js';
 
 /**
  * HTTP JSON-RPC 2.0 client for interacting with Streamable HTTP Model Context Protocol (MCP) servers.
@@ -21,6 +21,10 @@ export class McpClient {
       throw new AiError('McpClient requires a server URL', { code: 'MCP_ERROR' });
     }
     this.url = cfg.url;
+    this.allowPrivateUrls = cfg.allowPrivateUrls ?? true;
+    if (!isSafeExternalUrl(this.url, { allowPrivateUrls: this.allowPrivateUrls })) {
+      throw new AiError(`SSRF blocked: unsafe MCP server URL "${this.url}"`, { code: 'SSRF_BLOCKED' });
+    }
     this.headers = { ...(cfg.headers || {}) };
     this.timeoutMs = cfg.timeoutMs ?? 30000;
     this.protocolVersion = cfg.protocolVersion || '2025-03-26';

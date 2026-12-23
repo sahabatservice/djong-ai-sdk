@@ -4,7 +4,7 @@
  * Zero external dependencies.
  */
 
-import { AiError, parseNdjsonStream, parseSseStream } from './resilience.js';
+import { AiError, parseNdjsonStream, parseSseStream, sanitizeJson } from './resilience.js';
 
 /**
  * Remove one or more trailing slashes from a URL string.
@@ -26,7 +26,7 @@ function safeJsonParse(str, fallback = {}) {
   const trimmed = str.trim();
   if (!trimmed) return fallback;
   try {
-    return JSON.parse(trimmed);
+    return sanitizeJson(JSON.parse(trimmed));
   } catch {
     return fallback;
   }
@@ -1020,7 +1020,7 @@ export const providers = {
 export function resolveProvider(provider) {
   if (typeof provider === 'string') {
     const key = provider.toLowerCase();
-    const adapter = providers[key];
+    const adapter = Object.hasOwn(providers, key) ? providers[key] : null;
     if (!adapter) {
       throw new AiError(`Unsupported provider: ${provider}`, {
         code: 'PROVIDER_UNSUPPORTED',

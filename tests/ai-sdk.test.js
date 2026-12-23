@@ -8,6 +8,9 @@ import {
   McpClient,
   createAI,
   defineTool,
+  isSafeExternalUrl,
+  resolveProvider,
+  sanitizeJson,
   validateJsonSchema,
 } from '../src/index.js';
 
@@ -771,5 +774,37 @@ describe('@djong/ai-sdk end-to-end suite', () => {
       arguments: { orderId: 'ORD-42' },
     });
     assert.equal(result.text, 'Tool result was: Order ORD-42 is SHIPPED');
+  });
+
+  it('SSRF guard and prototype-pollution hardening', async () => {
+    assert.equal(isSafeExternalUrl('https://api.openai.com/v1'), true);
+    assert.equal(isSafeExternalUrl('http://[::ffff:127.0.0.1]/admin'), false);
+    assert.equal(isSafeExternalUrl('http://0.0.0.0/'), false);
+    assert.equal(isSafeExternalUrl('http://169.254.169.254/latest/meta-data/'), false);
+    assert.equal(isSafeExternalUrl('http://metadata.google.internal/'), false);
+    assert.equal(isSafeExternalUrl('file:///etc/passwd'), false);
+    assert.equal(isSafeExternalUrl('gopher://127.0.0.1:6379/'), false);
+
+    // Cloud metadata & non-http(s) schemes are always blocked in createAI and McpClient
+    const ssrfAi = createAI({ provider: 'openai', baseUrl: 'http://169.254.169.254/latest' });
+    await assert.rejects(() => ssrfAi.generateText({ prompt: 'hi' }), (err) => err instanceof AiError && err.code === 'SSRF_BLOCKED');
+
+    const strictAi = createAI({
+      provider: 'openai',
+      baseUrl: 'http://[::ffff:127.0.0.1]:8080/v1',
+      allowPrivateUrls: false,
+    });
+    await assert.rejects(() => strictAi.generateText({ prompt: 'hi' }), (err) => err instanceof AiError && err.code === 'SSRF_BLOCKED');
+
+    assert.throws(() => new McpClient('file:///etc/passwd'), (err) => err instanceof AiError && err.code === 'SSRF_BLOCKED');
+    assert.throws(() => new McpClient('http://169.254.169.254/mcp'), (err) => err instanceof AiError && err.code === 'SSRF_BLOCKED');
+
+    // Prototype-pollution guards
+    assert.throws(() => resolveProvider('constructor'), (err) => err instanceof AiError && err.code === 'PROVIDER_UNSUPPORTED');
+    const clean = sanitizeJson(JSON.parse('{"ok":true,"__proto__":{"polluted":true},"constructor":"bad"}'));
+    assert.equal(clean.ok, true);
+    assert.equal(Object.hasOwn(clean, '__proto__'), false);
+    assert.equal(Object.hasOwn(clean, 'constructor'), false);
+    assert.equal(({}).polluted, undefined);
   });
 });

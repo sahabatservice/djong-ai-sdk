@@ -10,6 +10,8 @@ import {
   CircuitBreaker,
   createTimeoutSignal,
   isRetryableStatus,
+  isSafeExternalUrl,
+  sanitizeJson,
   withRetry,
 } from './resilience.js';
 
@@ -96,21 +98,21 @@ export function validateJsonSchema(value, schema, path = '$') {
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     if (Array.isArray(schema.required)) {
       for (const reqKey of schema.required) {
-        if (!(reqKey in value) || value[reqKey] === undefined) {
+        if (!Object.hasOwn(value, reqKey) || value[reqKey] === undefined) {
           errors.push(`${path}.${reqKey}: missing required property`);
         }
       }
     }
     if (schema.properties && typeof schema.properties === 'object') {
       for (const [key, propSchema] of Object.entries(schema.properties)) {
-        if (key in value && value[key] !== undefined) {
+        if (Object.hasOwn(value, key) && value[key] !== undefined) {
           const sub = validateJsonSchema(value[key], propSchema, `${path}.${key}`);
           errors.push(...sub.errors);
         }
       }
       if (schema.additionalProperties === false) {
         for (const key of Object.keys(value)) {
-          if (!(key in schema.properties)) {
+          if (!Object.hasOwn(schema.properties, key)) {
             errors.push(`${path}.${key}: additional property is not allowed`);
           }
         }
@@ -187,6 +189,7 @@ function normalizeTarget(entry, defaults) {
     timeoutMs: entry.timeoutMs ?? defaults.timeoutMs ?? 30000,
     maxRetries: entry.maxRetries ?? defaults.maxRetries ?? 2,
     retryBaseDelayMs: entry.retryBaseDelayMs ?? defaults.retryBaseDelayMs ?? 250,
+    allowPrivateUrls: entry.allowPrivateUrls ?? defaults.allowPrivateUrls ?? true,
     fetchImpl: entry.fetch ?? defaults.fetch ?? globalThis.fetch,
   };
 }
@@ -205,6 +208,7 @@ export function createAI(config) {
     maxRetries: config.maxRetries ?? 2,
     retryBaseDelayMs: config.retryBaseDelayMs ?? 250,
     circuitBreaker: config.circuitBreaker ?? false,
+    allowPrivateUrls: config.allowPrivateUrls ?? true,
     fetch: config.fetch ?? globalThis.fetch,
   };
 
@@ -225,6 +229,14 @@ export function createAI(config) {
   }
 
   async function executeHttpRequest(target, req, signal, expectStream) {
+    if (!isSafeExternalUrl(req.url, { allowPrivateUrls: target.allowPrivateUrls })) {
+      throw new AiError(`SSRF blocked: unsafe endpoint URL "${req.url}"`, {
+        code: 'SSRF_BLOCKED',
+        provider: target.adapter.name,
+        retryable: false,
+      });
+    }
+
     const fetchFn = target.fetchImpl;
     if (typeof fetchFn !== 'function') {
       throw new AiError('Global fetch is not available in this environment', {
@@ -637,7 +649,7 @@ export function createAI(config) {
 
       let parsed;
       try {
-        parsed = JSON.parse(rawJson);
+        parsed = sanitizeJson(JSON.parse(rawJson));
       } catch (parseErr) {
         lastError = new AiError(`Model returned invalid JSON: ${parseErr.message}`, {
           code: 'INVALID_JSON',

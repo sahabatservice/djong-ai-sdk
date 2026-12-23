@@ -16,7 +16,9 @@ export {
 export {
   AiError,
   CircuitBreaker,
+  isSafeExternalUrl,
   parseNdjsonStream,
   parseSseStream,
+  sanitizeJson,
   withRetry,
 } from './resilience.js';
