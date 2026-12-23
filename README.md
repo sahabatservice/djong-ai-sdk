@@ -1,5 +1,7 @@
 # @djong/ai-sdk
 
+[![npm](https://img.shields.io/npm/v/%40djong%2Fai-sdk?style=flat-square&color=CB3837)](https://www.npmjs.com/package/@djong/ai-sdk)
+
 Zero-dependency universal AI/LLM and Model Context Protocol (MCP) SDK for Node.js 22+ and modern browsers.
 
 Built exclusively on standard Web APIs (`fetch`, `ReadableStream`, `AbortController`, `TextDecoder`) with zero runtime or development dependencies.
@@ -30,6 +32,8 @@ Built exclusively on standard Web APIs (`fetch`, `ReadableStream`, `AbortControl
   - `toAiTools()` adapter that converts remote MCP tools (such as Djong `/__djong/mcp`) directly into `@djong/ai-sdk` tools
 
 ## Installation
+
+Install from [npm](https://www.npmjs.com/package/@djong/ai-sdk):
 
 ```bash
 npm install @djong/ai-sdk
