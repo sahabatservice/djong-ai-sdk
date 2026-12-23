@@ -1,0 +1,53 @@
+{
+  "name": "@djong/ai-sdk",
+  "version": "0.1.0",
+  "description": "Zero-dependency universal AI/LLM and Model Context Protocol (MCP) SDK for Node.js 22+ and browsers.",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.js"
+    }
+  },
+  "files": [
+    "src",
+    "types",
+    "README.md",
+    "README.id.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "ai",
+    "llm",
+    "mcp",
+    "sdk",
+    "openai",
+    "gemini",
+    "anthropic",
+    "ollama",
+    "zero-dependency",
+    "djong"
+  ],
+  "author": "sahabatservice",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sahabatservice/djong-ai-sdk.git"
+  },
+  "homepage": "https://github.com/sahabatservice/djong-ai-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/sahabatservice/djong-ai-sdk/issues"
+  },
+  "dependencies": {}
+}
