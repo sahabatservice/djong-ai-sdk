@@ -1,6 +1,6 @@
 {
   "name": "@djong/ai-sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-dependency universal AI/LLM and Model Context Protocol (MCP) SDK for Node.js 22+ and browsers.",
   "type": "module",
   "main": "./src/index.js",
